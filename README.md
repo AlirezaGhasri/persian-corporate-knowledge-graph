@@ -1,32 +1,36 @@
+# Persian Corporate Entity & Network Extraction
 
+Extracts organisations, people, dates, financial amounts, and corporate connections from 20 Persian corporate disclosures and official gazette notices into two layers: an untouched **raw JSON provenance layer** (`raw_extractions/`) and a clean, de-duplicated **SQLite database** (`entities.db`).
 
-# Persian Corporate Knowledge Graph & Entity Extraction Pipeline
+## Quick Start
 
-An end-to-end Python ETL and NLP pipeline for extracting structured corporate intelligence—**organisations, people, roles, dates, financial amounts, and inter-company connections**—from heterogeneous Persian corporate disclosures (Codal PDFs, Word bond licenses, legacy Excel sheets, scanned notices) and Official Gazette filings.
+```bash
+python run.py corpus/
+```
 
-The pipeline separates **untouched raw provenance (JSON)** from a **clean, de-duplicated relational layer (SQLite)** so every entity and relationship can be traced back to its exact source document while supporting single-query network analysis.
+Optional flags:
+```bash
+python run.py corpus/ --raw-dir raw_extractions --db entities.db
+```
 
-## Key Features
+- **Dependencies**: Python 3.10+ standard library only for `.txt`, `.docx`, and HTML-based `.xls` files. For binary `.pdf` and BIFF `.xls` files, install `pip install pypdf xlrd` (automatically detected if present).
+- **Idempotency**: Running `python run.py corpus/` twice overwrites per-document JSON files deterministically and inserts zero duplicate rows into `entities.db`.
 
-- **Multi-Format Ingestion & Persian RTL Repair**: Reads `.txt`, `.docx`, `.pdf`, and `.xls` files using Python's standard library (with optional `pypdf`/`pdfplumber`/`xlrd` support) and automatically detects and repairs both word-reversed and character-reversed Persian PDF text.
-- **Scanned-PDF OCR Fallback**: Automatically renders image-only PDFs (e.g., scanned registration notices) and runs Persian OCR (`pytesseract -l fas` or `easyocr`) when embedded text is absent.
-- **Flexible Hybrid / LLM / Rule-Based Extraction**:
-  - `hybrid` (default): Combines deterministic Persian normalization & pattern extraction with optional structured JSON extraction via Gemini or OpenAI APIs.
-  - `llm`: Schema-enforced LLM JSON extraction (with automatic offline fallback).
-  - `rules`: Zero-API-key, deterministic rule-based extraction.
-  - `--use-existing-json`: Reuses pre-extracted JSON files from a folder to rebuild the database without re-parsing source documents.
-- **Idempotent Entity Resolution**: Resolves company name changes and spelling variants via 11-digit National IDs (`شناسه ملی`), 10-digit personal National Codes (`کد ملی`), normalized canonical keys, and conservative token-subset matching—while guaranteeing zero duplicate rows on repeated runs.
+## Database Schema (`entities.db`)
 
-## Architecture
+| Table | Purpose |
+| :--- | :--- |
+| `documents` | Tracks every input file, source type, RTL orientation repair status, and any processing errors (`doc_03.xls`). |
+| `organisations` | One de-duplicated row per organisation, keyed on 11-digit `national_id` when available, with fallback to normalized `canonical_key`. |
+| `organisation_aliases` | Preserves every raw spelling observed across documents (e.g., `کارگزاری بورس اثل`, `آثل`, and `کارگزاری توسعه معاملات کیان` all link to `10101548510`). |
+| `people` | One de-duplicated row per person, keyed on 10-digit `national_code` when available, with fallback to normalized `canonical_key`. |
+| `person_aliases` | Preserves every raw spelling of a person's name per document. |
+| `relations` | Core "who is connected to whom" edge table: `subject_type`, `subject_id`, `role`, `object_org_id`, optional `representing_org_id`, `event_date`, and `doc_name`. |
+| `amounts` | Extracted financial figures (`amount_raw`, integer `amount_rials`, `unit`, `context_label`, `doc_name`). |
+| `dates` | Extracted dates (`raw_date`, normalized Jalali `YYYY/MM/DD`, `context_label`, `doc_name`). |
 
-```text
-corpus/ (.txt, .pdf, .docx, .xls)
-   │
-   ▼
-[1. Ingestion, RTL Repair & OCR Fallback]
-   │
-   ▼
-[2. Extraction Layer (Hybrid / LLM API / Rules)] ──► raw_extractions/*.json (Untouched Provenance)
-   │
-   ▼
-[3. Entity Resolution & Deduplication]           ──► entities.db (Idempotent SQLite Database)
+## Example Queries
+
+```bash
+sqlite3 entities.db < queries.sql
+```
