@@ -1,4 +1,4 @@
-# persian-corporate-knowledge-graph
+
 
 # Persian Corporate Knowledge Graph & Entity Extraction Pipeline
 
